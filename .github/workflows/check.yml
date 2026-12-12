@@ -1,33 +1,61 @@
-name: Checkout Test
+name: Checkout Pipeline
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "ci-pipeline-practice" ]
+  workflow_dispatch: # Позволяет запускать вручную (аналог New pipeline)
+  schedule:
+    - cron: '0 3 * * *' # Запуск по расписанию каждый день в 03:00 UTC
+
+defaults:
+  run:
+    working-directory: ./
 
 jobs:
-  checkout-test:
+  syntax-check:
     runs-on: ubuntu-latest
-
     steps:
     - uses: actions/checkout@v4
-
     - name: Set up Python
       uses: actions/setup-python@v5
       with:
         python-version: '3.13'
+    - name: Check syntax
+      run: echo "source=${{ github.event_name }} commit=${{ github.sha }}" && python -m py_compile test_checkout.py
 
+  checkout-test:
+    needs: syntax-check
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.13'
     - name: Install dependencies
       run: |
-        python -m pip install --upgrade pip
-        pip install pytest==9.2.0 pytest-html==4.2.0
-
-    - name: Run tests
-      run: |
-        python -m pytest -q test_checkout.py --html=report.html --self-contained-html
-
+        python -m pip install pytest==9.2.0 pytest-html==4.2.0
+    - name: Run test with delivery
+      run: python -m pytest -q test_checkout.py::test_total_includes_delivery --html=report.html --self-contained-html
     - name: Upload artifact
       if: always()
       uses: actions/upload-artifact@v4
       with:
         name: report
         path: report.html
+
+  free-delivery:
+    needs: syntax-check
+    runs-on: ubuntu-latest
+    # Условие: выполнять только при ручном запуске или по расписанию
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.13'
+    - name: Install dependencies
+      run: python -m pip install pytest==9.2.0
+    - name: Run test with free delivery
+      run: python -m pytest -q test_checkout.py::test_total_with_free_delivery
